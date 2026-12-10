@@ -6,8 +6,30 @@ import numpy as np
 import pandas as pd
 
 
+def write_empirical_rows(root):
+    data = root / "data"
+    five = pd.read_csv(data / "five_tasks.csv")
+    med = five.groupby(["task", "model", "optimizer"]).median(numeric_only=True)
+    rows = []
+    for label, task in zip(("A", "C", "P", "H", "R"), sorted(five.task.unique()), strict=True):
+        cells = [med.loc[task, model, opt] for model in ("KAN", "MLP") for opt in ("Adam", "LBFGS")]
+        fields = [label, f"{cells[0].parameters:.0f}/{cells[2].parameters:.0f}"]
+        fields.extend(f"{cell.nrmse:.4f}".replace(".", ",") for cell in cells)
+        rows.append(" & ".join(fields) + r" \\")
+    (data / "cinco_filas.tex").write_text("\n".join(rows) + "\n", encoding="utf8")
+
+    digits = pd.read_csv(data / "mnist.csv")
+    rows = []
+    for model, runs in digits.sort_values("seed").groupby("model"):
+        fields = [model, *(f"{value * 100:.2f}" for value in runs.accuracy),
+                  f"{runs.cross_entropy.median():.3f}", f"{runs.train_seconds.median():.2f}"]
+        rows.append(" & ".join(fields).replace(".", ",") + r" \\")
+    (data / "mnist_filas.tex").write_text("\n".join(rows) + "\n", encoding="utf8")
+
+
 def main():
     root = Path(__file__).resolve().parents[1] / "tex"
+    write_empirical_rows(root)
     df = pd.read_csv(root / "data/rotation.csv")
     groups = df.groupby(["model", "optimizer", "angle_deg"])
     if len(groups) != 16 or not groups.seed.apply(lambda x: sorted(x) == list(range(1, 6))).all():

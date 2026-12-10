@@ -1,0 +1,83 @@
+\section{Cinco pruebas de aproximación funcional}
+\subsection{Diseño original y comparación controlada}
+El estudio original~\cite{original} generó 1000 ejemplos de entrenamiento y 1000 de prueba por tarea. Entrenó por 300 pasos una KAN adaptada a cada función, un MLP de tamaño próximo y un MLP de anchura 128. Empleó Adam y L-BFGS para las KAN, y añadió descenso con momento para los MLP. Este último contraste exploraba la sensibilidad del MLP a la elección del optimizador. La tasa para SGD era 0,1. Por ello, una oscilación observada bajo esa tasa describe esa configuración particular. La geometría de la superficie objetivo en el espacio de entradas tampoco determina por sí sola la curvatura de la pérdida en el espacio de parámetros.
+
+Las cinco tareas de la Tabla~\ref{tab:tareas} aíslan diferentes estructuras. La primera y la cuarta se descomponen por coordenadas aunque sus dimensiones difieren. La segunda exige una no linealidad después de sumar sus componentes. La tercera cambia de signo entre cuadrantes y puede representarse exactamente usando dos cuadrados de proyecciones oblicuas. La quinta magnifica errores lejos de un valle estrecho. Estos contrastes son más informativos que un promedio de errores absolutos entre funciones con escalas incompatibles.
+
+\begin{table}[!t]\caption{Objetivos del estudio original y configuración numérica de la KAN. La malla tiene $G$ intervalos y grado tres.}
+\label{tab:tareas}\centering\footnotesize
+\begin{tabular}{llcc}
+\toprule Caso & Objetivo & Anchuras & $G$\\ \midrule
+A & $x_1^2+x_2/2$ & $2,1$ & 5\\
+C & $\exp(\sin(\pi x_1)+x_2^2)$ & $2,1,1$ & 10\\
+P & $x_1x_2$ & $2,2,1$ & 10\\
+H & $e^{x_1/2}+\sin(\pi x_2)+x_3^2-x_4$ & $4,1$ & 10\\
+R & $(1-x_1)^2+100(x_2-x_1^2)^2$ & $2,4,1$ & 20\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+En la nueva serie muestreamos uniformemente 256 puntos de entrenamiento y 2048 de prueba en $[-2,2]^d$, salvo para C, cuyo dominio es $[-1,1]^2$. Cada semilla (1 a 3) determina una partición compartida por los cuatro ajustes de una tarea. Estandarizamos la salida con media y desviación estándar calculadas en entrenamiento. Esto evita que la escala de Rosenbrock domine la elección de la tasa de aprendizaje. Invertimos la transformación al medir los errores. El criterio principal es
+\begin{equation}
+ E_{\mathrm{rel}}=
+ \frac{\sqrt{\frac{1}{n}\sum_i(\hat y_i-y_i)^2}}
+      {\sqrt{\frac{1}{n}\sum_i(y_i-\bar y)^2}},
+ \label{eq:nrmse}
+\end{equation}
+donde los dos términos se calculan en prueba. Predecir su media da $E_{\mathrm{rel}}=1$ por construcción. Esta referencia descriptiva usa la media de prueba exclusivamente en la evaluación.
+
+Fijamos las mallas de todas las capas en el intervalo inicial de la tarea, usamos la rama numérica de \eqref{eq:arista} sin penalización y excluimos los parámetros simbólicos inactivos del conteo. El MLP emplea $\tanh$ y una capa oculta con anchura entera elegida para aproximar el presupuesto activo de la KAN. Cada par difiere a lo sumo en un parámetro. Optimizamos en doble precisión, con lote completo, durante 80 pasos externos. Adam usa tasa 0,01. L-BFGS usa tasa inicial 1, historial 10, una iteración interna por paso y búsqueda de línea de Wolfe fuerte. Los cuatro ajustes por tarea y semilla suman 60 entrenamientos. Este diseño conserva los objetivos y anchuras KAN originales y modifica explícitamente el tamaño de muestra, la normalización y el tratamiento de la malla.
+
+\begin{table}[!t]\caption{Error normalizado de prueba en las cinco tareas. Medianas de tres semillas. $p_K/p_M$ indica parámetros activos KAN/MLP.}
+\label{tab:cinco}\centering\footnotesize
+\begin{tabular}{l r rr rr}\toprule
+& & \multicolumn{2}{c}{KAN} & \multicolumn{2}{c}{MLP}\\
+Caso & $p_K/p_M$ & Adam & L-BFGS & Adam & L-BFGS\\\midrule
+\csname @@input\endcsname data/cinco_filas.tex
+\bottomrule\end{tabular}
+\end{table}
+
+\subsection{Resultados por estructura}
+\textit{Aditividad en dos y cuatro dimensiones.}
+En A e H la KAN de una capa dispone de una arista por variable y suma sus salidas. Con L-BFGS, la ventaja mediana sobre el MLP es de unas 3 veces en A y 24 veces en H (Tabla~\ref{tab:cinco}). El número de entradas por sí solo explica poco de esta diferencia: H introduce dos variables nuevas, pero conserva la separabilidad completa. La Fig.~\ref{fig:estructuras} muestra que las formas de las aristas históricas en H son compatibles con crecimiento exponencial, periodicidad, curvatura cuadrática y decrecimiento lineal. La descomposición admite trasladar una constante entre componentes sin alterar la salida. La forma y la contribución conjunta tienen por ello más significado que el intercepto de cada arista.
+
+\begin{figure}[!t]\centering
+\includegraphics[width=.58\columnwidth]{figures/estructura_compuesta.png}\\
+\includegraphics[width=.95\columnwidth]{figures/estructura_aditiva.png}
+\caption{Aristas aprendidas en el estudio original~\cite{original}. Arriba, las dos entradas de C confluyen antes de la transformación final. Abajo, las cuatro entradas de H contribuyen directamente a la suma. Son gráficas de las redes históricas y la Tabla~\ref{tab:formulas} mide la fidelidad de las expresiones exportadas.}
+\label{fig:estructuras}\end{figure}
+
+\textit{Composición exponencial.}
+La anchura $[2,1,1]$ coincide con la factorización conocida de C. Sin embargo, para KAN con L-BFGS los tres errores normalizados son 0,0356, 0,4452 y 0,3622. La mediana del MLP es 0,1692. La topología apropiada hace posible una solución precisa y la dispersión muestra que alcanzarla depende del entrenamiento. El reporte histórico ilustraba un buen ajuste cerca de los picos con L-BFGS. El contraejemplo de estas semillas limita cuánto puede generalizarse esa observación a una malla y un presupuesto distintos.
+
+\textit{Producto y superficie de silla.}
+En P el MLP obtiene menor error mediano con ambos optimizadores. Con L-BFGS llega a 0,0217 frente a 0,0862 de la KAN. La identidad $xy=((x+y)^2-(x-y)^2)/4$ proporciona una construcción real en los cuatro cuadrantes. La identidad $\exp(\log x+\log y)$ sugerida en el reporte original requiere entradas positivas y no explica por sí sola el ajuste en $[-2,2]^2$. La distinción se puede comprobar directamente en la fórmula archivada.
+
+\textit{El valle de Rosenbrock.}
+La función R~\cite{banana} es un ejemplo clásico para evaluar un método que busca un mínimo en el espacio de entradas. Aquí el método ajusta parámetros de una red para predecir valores de la función. La KAN con L-BFGS alcanza un error normalizado mediano de 0,0597 frente a 0,0847 del MLP. En la métrica de \eqref{eq:nrmse}, errores absolutos apreciables en el fondo pueden tener poco peso porque las paredes alcanzan valores mucho mayores. A continuación evaluamos el corte del valle para examinar ese punto.
+
+Dentro de cada arquitectura, las medianas de L-BFGS son menores que las de Adam en las cinco filas. Adam efectuó 80 evaluaciones del gradiente por corrida y L-BFGS entre 162 y 174. El resultado describe la precisión tras 80 actualizaciones externas. En la sección de rotación también se compara el último estado aceptado dentro de 80 evaluaciones.
+
+\section{De la red numérica a una fórmula}
+Para interpretar una KAN se puede aproximar una arista por $c\,s(au+b)+d$, donde $s$ pertenece a un diccionario. El flujo histórico consideraba identidad, cuadrado, seno, coseno, exponencial y logaritmo. La selección local de una función y la posterior composición pueden introducir error. En particular, una gráfica de arista sin escalas numéricas no basta para afirmar que se recuperó una identidad exacta. En la implementación corregida, la selección usa activaciones de entrenamiento. La auditoría siguiente toma las expresiones históricas tal como quedaron archivadas y las confronta directamente con el objetivo.
+
+\begin{table}[!t]\caption{Fidelidad de las expresiones históricas. Cada fila disponible usa 8192 puntos nuevos. La cuadrática A carece de archivo de fórmula.}
+\label{tab:formulas}\centering\small
+\begin{tabular}{lrr}\toprule
+Caso & RMSE & $E_{\mathrm{rel}}$\\\midrule
+C. Composición & 0,002552 & 0,001819\\
+P. Producto & 1,3420 & 1,0040\\
+H. Híbrida 4D & 0,001017 & 0,000532\\
+R. Rosenbrock & 92,277 & 0,1522\\\bottomrule
+\end{tabular}\end{table}
+
+La Tabla~\ref{tab:formulas} usa muestreo uniforme en el dominio original de cada tarea y la semilla 20261210. En C aparece un coseno con desplazamiento próximo a $\pi/2$. Su signo permite aproximar el seno del objetivo, mientras que el coeficiente del término cuadrático es próximo a uno. En H sobreviven un término exponencial, un coseno desplazado, un cuadrado y una recta decreciente. Las dos expresiones tienen $E_{\mathrm{rel}}<0{,}002$. Son aproximaciones de alta fidelidad en estos dominios. Sus coeficientes ajustados siguen siendo distintos de los coeficientes exactos.
+
+En P, la expresión archivada es aproximadamente $0{,}07972x_1+0{,}09276x_2-0{,}00707$. Sobre la diagonal predice una recta donde el objetivo describe una parábola. La pérdida de interacción se verifica algebraicamente: la derivada mixta de la expresión exportada es cero y la del producto es uno. Este diagnóstico no requiere examinar pesos internos. Tampoco permite adjudicar todo el error a la conversión simbólica, pues para ello harían falta las predicciones del mismo punto de control numérico antes y después de convertirlo.
+
+\begin{figure*}[!t]\centering
+\includegraphics[width=.85\textwidth]{figures/cortes.pdf}
+\caption{Dos cortes diagnósticos de las fórmulas históricas. Izquierda, la diagonal del producto en $[-2,2]^2$. Derecha, el fondo del valle de Rosenbrock dentro del mismo cuadrado. Cada curva se evalúa sobre 401 puntos equiespaciados en $x_1$.}
+\label{fig:cortes}\end{figure*}
+
+Para R evaluamos específicamente $x_2=x_1^2$, con $|x_1|\leq\sqrt{2}$. En ese corte el objetivo es $(1-x_1)^2$. La expresión exportada predice 42,31 en $(1,1)$, donde el valor real es cero, y su RMSE sobre 401 puntos del valle es 49,06 (Fig.~\ref{fig:cortes}). Una superficie que aproxima razonablemente las paredes puede resultar inadecuada como sustituto para localizar el mínimo. Esta prueba local complementa el error promedio en el cuadrado y explicita qué decisión científica podría verse afectada.

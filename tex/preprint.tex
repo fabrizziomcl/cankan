@@ -1,86 +1,61 @@
-\documentclass[10pt,a4paper]{article}
+% Adaptación del fuente oficial "IEEE Conference Template" de IEEE.
+% https://www.overleaf.com/latex/templates/ieee-conference-template/grfzhhncsfqn
+\documentclass[conference]{IEEEtran}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage[margin=2.3cm]{geometry}
-\usepackage{amsmath,amssymb,graphicx,booktabs,lmodern}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,graphicx,booktabs}
 \usepackage[hidelinks]{hyperref}
 \renewcommand{\abstractname}{Resumen}
+\renewcommand{\IEEEkeywordsname}{Palabras clave}
 \renewcommand{\refname}{Referencias}
 \renewcommand{\tablename}{Tabla}
-\renewcommand{\figurename}{Figura}
-\title{¿Cuándo pierde una KAN su ventaja aditiva?\\
-\large Una comparación con perceptrones multicapa bajo rotación de coordenadas}
-\author{Gonzalo Alvis \and Franz Figueroa \and David Huamán \and Fabrizzio Marin}
-\date{Universidad del Pacífico, Lima, Perú\\[3pt]\small Preprint de trabajo, diciembre de 2026}
 \begin{document}
+\title{Can KAN Handle the Curve? Aproximación funcional, optimización y recuperación simbólica frente a perceptrones multicapa}
+\author{\IEEEauthorblockN{Gonzalo Alvis, Franz Figueroa, David Huamán y Fabrizzio Marin}
+\IEEEauthorblockA{\textit{Facultad de Ingeniería, Universidad del Pacífico}\\
+Lima, Perú}}
 \maketitle
 \begin{abstract}
-Una función separable puede dejar de serlo al cambiar de coordenadas. Medimos cuánto importa este cambio para las redes de Kolmogórov--Arnold (KAN) y los perceptrones multicapa (MLP). Rotamos una regresión cuadrática en un disco, conservando exactamente las etiquetas, las distancias y los pares de entrenamiento y prueba. En cinco semillas, con L-BFGS, la KAN de una capa y 20 parámetros pasa de un RMSE mediano de 0,0010 a 0,210. El MLP de 21 parámetros alcanza 0,0081 y 0,0056 respectivamente. Para la KAN de una capa derivamos un límite poblacional de 0,204 en las coordenadas rotadas. Una segunda capa reduce el error por debajo de ese límite. Una evaluación independiente de cuatro expresiones simbólicas archivadas muestra además que la fidelidad numérica de las fórmulas varía considerablemente entre tareas.
+¿En qué problemas compensa aprender una función en cada conexión de una red neuronal? Retomamos una comparación entre redes de Kolmogórov--Arnold (KAN) y perceptrones multicapa (MLP) que examinaba cinco funciones sintéticas y la clasificación de dígitos. Repetimos las cinco regresiones con presupuestos de parámetros comparables, evaluamos las fórmulas archivadas sobre puntos nuevos y rotamos una función separable sin cambiar sus etiquetas. Con L-BFGS, la KAN alcanza menor error normalizado mediano en las dos tareas aditivas, mientras que el MLP obtiene menor error en el producto y en la composición exponencial. Al rotar los ejes 45 grados, la raíz del error cuadrático medio de una KAN aditiva aumenta de 0,0010 a 0,210 y se aproxima al mínimo poblacional de 0,204 que derivamos para esa clase. La auditoría simbólica encuentra dos expresiones fieles en su dominio y una expresión afín incapaz de recuperar el producto. En MNIST, tras tres épocas y con presupuestos próximos a 63\,600 parámetros, el MLP logra 89,54\,\% de exactitud mediana y la KAN, 82,64\,\%. Los resultados identifican por separado qué puede representar el modelo, qué alcanza el entrenamiento y qué conserva la fórmula exportada.
 \end{abstract}
+\begin{IEEEkeywords}
+redes de Kolmogórov--Arnold, perceptrones multicapa, optimización cuasi-Newton, aproximación funcional, regresión simbólica.
+\end{IEEEkeywords}
 
-\section{Pregunta e hipótesis}
-Liu et al.~\cite{liu2025} aprenden una función univariada en cada arista de una KAN y suman sus salidas en los nodos. Una sola capa con una salida tiene la forma $g(x)=g_1(x_1)+g_2(x_2)$. Un MLP con activación $\tanh$ puede combinar las coordenadas en una proyección lineal antes de aplicar su primera no linealidad. Esta diferencia predice que rotar una parábola separable perjudicará especialmente a la KAN de una capa.
+\section{Introducción}
+Una red puede predecir bien una magnitud física y aun así asignarle una dependencia equivocada de sus variables. El producto $x_1x_2$ ofrece un diagnóstico sencillo. Una recta puede acertar en torno al origen, pero su pendiente respecto de $x_1$ permanece constante. La pendiente verdadera cambia de signo y de magnitud con $x_2$. Por eso, además de medir el error promedio de una red, interesa preguntar qué interacciones sobreviven cuando convertimos sus predicciones en una fórmula.
 
-Yu et al.~\cite{yu2024} muestran que el presupuesto de parámetros y de operaciones altera la comparación entre arquitecturas y que la elección de la base explica parte de la ventaja en tareas simbólicas. La revisión de Noorizadegan et al.~\cite{guide2026} identifica la base y la adaptación de la malla como decisiones experimentales relevantes. Aquí mantenemos fija la malla y variamos únicamente la orientación de los datos dentro de cada par de corridas. La pregunta es si el orden de los modelos cambia incluso al conservar la función física y la distribución marginal de entradas.
+El estudio inicial \emph{Can KAN Handle the Curve?}~\cite{original} abordó esta pregunta mediante superficies sintéticas de complejidad creciente y una segunda fase en MNIST. Sus figuras de paridad, superficies de error y gráficas de aristas permitieron observar dónde fallaba un ajuste. Dos decisiones dificultaban atribuir las diferencias observadas. Las curvas históricas colocaban la raíz del error cuadrático medio de la KAN y el error cuadrático medio del MLP bajo una sola etiqueta. Además, un paso de L-BFGS con búsqueda de línea puede requerir varias evaluaciones de gradiente. Una curva frente al número de pasos externos mezcla progreso numérico y trabajo realizado.
 
-\section{Un control con error poblacional conocido}
-Sea $z$ uniforme en el disco unitario y $y=z_1^2+z_2/2$. Observamos $x=z$ o una rotación de $z$ de $45^\circ$. En nuestra convención, $z_1=(x_1-x_2)/\sqrt{2}$ y $z_2=(x_1+x_2)/\sqrt{2}$. El objetivo rotado contiene un término $-x_1x_2$. Por simetría de signos, este término es ortogonal en $L^2$ a toda función aditiva de las coordenadas. La parte restante del objetivo es aditiva. El error cuadrático mínimo en la clase aditiva es, por tanto,
-\[
-  \mathbb{E}[x_1^2 x_2^2]
-  = \mathbb{E}[r^4]\,\mathbb{E}[\cos^2\theta\sin^2\theta]
-  = (1/3)(1/8)=1/24 .
-\]
-La cota de RMSE es $1/\sqrt{24}\approx0{,}2041$ y corresponde a la distribución poblacional del disco. El error de una muestra de prueba puede fluctuar a ambos lados.
+Retomamos ambas fases y añadimos tres controles. Primero, aplicamos la misma definición del error y el mismo bucle de optimización a los dos modelos en cada regresión. Segundo, construimos un par de problemas con las mismas etiquetas en dos sistemas de coordenadas. El cambio permite predecir analíticamente cuándo fallará una KAN aditiva. Tercero, verificamos las expresiones exportadas en puntos y cortes que revelan interacciones. Finalmente, en clasificación comparamos redes de tamaño semejante que reciben exactamente los mismos minilotes. Los resultados históricos se identifican como tales en cada sección.
 
-\clearpage
-\section{Protocolo y resultados}
-Muestreamos 256 puntos de entrenamiento y 2048 de prueba por semilla en el disco. Otros 2048 puntos son uniformes en el anillo $1<\|z\|\leq1{,}4$. Ambas orientaciones usan las mismas etiquetas punto por punto. Las semillas 1 a 5 fijan la inicialización y, con un desplazamiento de 1000, el muestreo. Las KAN usan la implementación matricial de B-splines cúbicos~\cite{efficient}, cinco intervalos en $[-1,1]$, rama base SiLU y malla fija. Las anchuras son $[2,1]$ y $[2,2,1]$. Los MLP tienen una capa oculta de 5 o 15 unidades $\tanh$. Cada par difiere en un parámetro entrenable.
+\section{Arquitecturas y optimización}
+\subsection{Dónde se aprende la no linealidad}
+En un MLP, una capa oculta calcula $h_j=\tanh(b_j+\sum_i w_{ji}x_i)$. La proyección anterior a la activación permite que cada neurona aprenda una dirección oblicua. Si se rotan las entradas, el espacio de funciones de la primera capa permanece invariante al transformar sus pesos por la rotación inversa. Dos entrenamientos finitos sí pueden producir errores distintos por la inicialización y la trayectoria del optimizador.
 
-Ajustamos por MSE de lote completo, sin penalización, en doble precisión y durante 80 pasos. Adam usa tasa 0,01. L-BFGS usa tasa inicial 1, historial de 10 pares, una iteración interna por paso y búsqueda de línea de Wolfe fuerte. Registramos cada evaluación del gradiente y el tiempo dentro de los pasos del optimizador en un Intel Core Ultra 7 255U, con un hilo de PyTorch 2.9.1 en CPU. Reportamos medianas de cinco semillas sin selección por prueba.
+Una capa KAN numérica~\cite{liu2025} suma funciones de arista,
+\begin{equation}
+\begin{aligned}h_j &= \sum_i\phi_{ji}(x_i),\\
+\phi_{ji}(u)&=a_{ji}\operatorname{SiLU}(u)
+       +b_{ji}\sum_m c_{jim} B_{m,k}(u).\end{aligned}
+\label{eq:arista}
+\end{equation}
+Los $B_{m,k}$ son B-splines de grado $k$ sobre una malla de $G$ intervalos. Cada coeficiente modifica un tramo local. Aumentar $G$ amplía la flexibilidad univariada, mientras que apilar capas permite componer las sumas y producir interacciones. Con una capa y una salida escalar, toda derivada mixta respecto de dos coordenadas distintas es cero allí donde existe. Una malla más fina por sí sola jamás producirá el término $x_1x_2$ en esa capa.
 
-\begin{table}[ht]
-\centering\small
-\caption{RMSE mediano dentro del disco y en el anillo exterior. Las dos últimas columnas dan evaluaciones de gradiente y segundos para la orientación rotada. El sufijo del modelo indica los parámetros entrenables.}
-\smallskip
-\input{data/table}
-\end{table}
+Distinguimos las dos implementaciones del repositorio. La derivada de \texttt{pykan}~\cite{pykan} permite ajustar splines numéricas y reemplazar aristas por funciones de un diccionario. La derivada de \texttt{efficient-kan}~\cite{efficient} evalúa una base por entrada y combina coeficientes mediante operaciones matriciales. Usamos la primera para las cinco regresiones y la segunda para el control de rotación y MNIST. Una comparación entre protocolos también cambia implementación, malla y tarea. Los contrastes causales más informativos se encuentran dentro de cada protocolo.
 
-\begin{figure}[ht]
-\centering\includegraphics[width=.92\linewidth]{figures/rotacion.pdf}
-\caption{Cada punto es una semilla y el segmento negro marca la mediana. La línea punteada es el mínimo poblacional de RMSE para una función aditiva a $45^\circ$. Las redes de dos capas pueden representar interacciones.}
-\end{figure}
+\subsection{Qué presupuesto consume el optimizador}
+Con etiquetas continuas minimizamos $L(\theta)=n^{-1}\sum_i(f_\theta(x_i)-y_i)^2$. El descenso con momento acumula gradientes anteriores y el experimento histórico usa momento 0,9. Adam~\cite{adam} adapta la magnitud de cada actualización con estimaciones de los dos primeros momentos del gradiente. En regresión las actualizaciones usan el lote completo, por lo que la diferencia entre optimizadores puede observarse incluso sin ruido por submuestreo. AdamW~\cite{adamw}, usado en clasificación, desacopla el decaimiento de pesos de la actualización adaptativa.
 
-Con L-BFGS, añadir una capa reduce el RMSE rotado de la KAN de 0,210 a 0,0187. Con Adam, el MLP pequeño queda cerca del límite aditivo en ambas orientaciones aunque su arquitectura permite rebasarlo. La capacidad de representación y el error alcanzado tras 80 pasos son propiedades distintas. El anillo también cambia la lectura del resultado: en la KAN aditiva rotada, L-BFGS obtiene un RMSE exterior de 0,820 frente a 0,623 de Adam, pese a su menor error interior.
+L-BFGS~\cite{lbfgs} utiliza desplazamientos recientes de parámetros y diferencias de gradientes para construir una dirección de búsqueda. La condición de Wolfe fuerte puede exigir evaluar varios candidatos antes de aceptar un paso. Registramos el número de llamadas que calculan un gradiente y, en el control de rotación, el tiempo de optimización y el error al alcanzar un presupuesto común de llamadas. Una pérdida final pequeña mide calidad de ajuste a ese presupuesto. Estimar un orden de convergencia requeriría además estudiar una sucesión de errores en el régimen asintótico.
 
-\clearpage
-\section{Costo, fidelidad simbólica y alcance}
-\paragraph{Presupuesto de gradientes.}
-Reevaluamos el último estado aceptado dentro de un máximo de 80 evaluaciones de gradiente por corrida. Bajo L-BFGS, la mediana interior rotada es 0,210 para KAN-20, 0,0248 para MLP-21, 0,0452 para KAN-60 y 0,0157 para MLP-61. Para KAN-20 en la orientación original es 0,0042. La inversión del orden entre los dos modelos pequeños persiste con esta restricción. El conteo refleja evaluaciones sobre los mismos 256 ejemplos. Su costo en segundos depende de la arquitectura.
+\subsection{Relación con comparaciones previas}
+Liu et al.~\cite{liu2025} muestran en regresión y problemas científicos la utilidad de aprender funciones univariadas e inspeccionar sus gráficas. Yu et al.~\cite{yu2024} comparan arquitecturas bajo restricciones de parámetros y cómputo y encuentran resultados dependientes de la tarea y de la base de activación. La revisión de Noorizadegan et al.~\cite{guide2026} sitúa la base, el muestreo y la adaptación de malla entre las decisiones que afectan el rendimiento. Nuestro control de rotación mantiene fija la distribución de entradas, altera la separabilidad en los ejes observados y proporciona un error mínimo conocido. Esto permite explicar un cambio de orden entre modelos incluso cuando el número de parámetros difiere solamente en uno.
 
-\paragraph{Qué recuperan las expresiones simbólicas.}
-La implementación de referencia \texttt{pykan} permite sustituir funciones de arista por expresiones de un diccionario~\cite{pykan}. Evaluamos las expresiones de cuatro experimentos previos del proyecto sobre 8192 puntos uniformes nuevos por tarea. Normalizamos el RMSE por la desviación estándar de la función objetivo para comparar escalas. La predicción constante igual a la media de evaluación obtiene 1 por construcción. Esta auditoría mide el error de la expresión archivada frente al objetivo, independientemente de cómo se ajustó la red numérica.
-
-\begin{center}
-\begin{tabular}{lrr}
-\toprule
-Función objetivo & RMSE & RMSE normalizado\\
-\midrule
-$\exp(\sin(\pi x_1)+x_2^2)$ & 0,00255 & 0,00182\\
-$x_1x_2$ & 1,342 & 1,004\\
-$\exp(x_1/2)+\sin(\pi x_2)+x_3^2-x_4$ & 0,00102 & 0,000532\\
-$(1-x_1)^2+100(x_2-x_1^2)^2$ & 92,28 & 0,152\\
-\bottomrule
-\end{tabular}
-\end{center}
-
-Los dominios son $[-1,1]^2$ para la exponencial compuesta y $[-2,2]^d$ para las demás. La fórmula archivada para $x_1x_2$ es afín en ambas variables. Su derivada mixta es cero, mientras que la del objetivo es uno. En cambio, dos expresiones tienen errores normalizados inferiores a 0,002. Para la cuadrática aditiva original el archivo de fórmula está ausente. Un error pequeño aporta evidencia de fidelidad en el dominio ensayado. Para certificar equivalencia algebraica hace falta una comprobación adicional.
-
-\paragraph{Límites y siguientes contrastes.}
-El experimento de rotación cubre una familia cuadrática bidimensional sin ruido, una resolución de malla y tasas de aprendizaje fijas. La KAN más profunda también dispone de más parámetros que la KAN aditiva. La cota aísla el efecto de aditividad, pero la magnitud de la mejora entre KAN depende también de la capacidad y del entrenamiento. Cinco semillas permiten observar variabilidad descriptiva. Para identificar eficiencia muestral se necesitaría variar el tamaño de entrenamiento. Para separar el efecto de la base del de la arquitectura convendría añadir un MLP con activación spline y seleccionar hiperparámetros con validación independiente. El estudio histórico de MNIST carece aquí de una réplica pareada que permita extender estas conclusiones a clasificación.
-
-\paragraph{Conclusión.}
-En esta tarea, cambiar los ejes invierte el orden de precisión de KAN-20 y MLP-21 con L-BFGS. La interacción que introduce la rotación explica el límite de la primera red. El contraste entre el disco y el anillo, y el contraejemplo de la fórmula del producto, muestran por qué aproximación, extrapolación y recuperación simbólica requieren mediciones separadas.
-
-\bibliographystyle{plain}
+\input{regresion}
+\input{rotacion}
+\input{clasificacion}
+\bibliographystyle{IEEEtran}
 \bibliography{referencias}
 \end{document}

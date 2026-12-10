@@ -1,0 +1,32 @@
+\section{Una rotación con un límite de error conocido}
+\subsection{Construcción del par experimental}
+Las tareas A y P difieren en más de una propiedad. Para aislar la orientación, generamos $z$ uniforme en el disco unitario y definimos $y=z_1^2+z_2/2$. Mostramos al modelo $x=z$ o las coordenadas rotadas del mismo $z$, manteniendo la etiqueta. El disco es invariante bajo rotaciones, por lo que la distribución de entrada, el rango de salidas y todas las distancias entre ejemplos se conservan. En particular, ninguna de las dos orientaciones coloca sistemáticamente más masa cerca de la frontera del dominio.
+
+Nuestra convención es $z_1=x_1\cos\alpha-x_2\sin\alpha$ y $z_2=x_1\sin\alpha+x_2\cos\alpha$. Al expandir $z_1^2$, la única parte no aditiva es $-\sin(2\alpha)x_1x_2$. Para cualquier función integrable de una coordenada, el producto de esa función por $x_1x_2$ tiene esperanza cero: basta cambiar de signo la otra coordenada. Así, eliminar el término mixto da la proyección óptima sobre la clase aditiva en error cuadrático. En coordenadas polares, el radio tiene densidad $2r$ para $0\leq r\leq1$ y el ángulo es uniforme. Resulta
+\begin{align}
+\mathbb{E}[x_1^2x_2^2]
+ &=\mathbb{E}[r^4]\mathbb{E}[\cos^2\theta\sin^2\theta]
+ =\frac{1}{24},\\
+\inf_{g_1,g_2}\operatorname{RMSE}(g_1+g_2)
+ &= \frac{|\sin(2\alpha)|}{\sqrt{24}} .
+\label{eq:cota}
+\end{align}
+A $0^\circ$ la función completa es aditiva. A $45^\circ$ el mínimo poblacional de RMSE es 0,2041 en esa clase. Una KAN de una capa pertenece a la clase cualquiera que sea la finura de sus splines. Una muestra finita de prueba puede producir un RMSE inferior a la cota poblacional. La red con una capa oculta puede producir interacciones y queda fuera del supuesto de \eqref{eq:cota}.
+
+\subsection{Interior, exterior y presupuesto de gradientes}
+Por semilla generamos 256 ejemplos de entrenamiento, 2048 de prueba en el disco y otros 2048 en el anillo $1<\|z\|\leq1{,}4$. En ambos casos muestreamos uniformemente por área. Usamos cinco semillas, cuatro arquitecturas y dos optimizadores para las dos orientaciones, con un total de 80 corridas. Las KAN de \texttt{efficient-kan} emplean arquitecturas $[2,1]$ y $[2,2,1]$, malla fija de cinco intervalos en $[-1,1]$ y splines cúbicas. Los MLP usan una capa de 5 o 15 unidades $\tanh$. La segunda KAN modifica simultáneamente profundidad y capacidad. Por ello evaluamos cada KAN también frente a un MLP con presupuesto próximo. Ajustamos directamente las etiquetas en unidades originales. Las tasas, el historial y los 80 pasos externos coinciden con los de las cinco regresiones.
+
+\begin{table*}[!t]\caption{Rotación y extrapolación. Medianas de cinco semillas en las unidades del objetivo. Las últimas columnas corresponden a la orientación de $45^\circ$ y al tiempo de optimización en CPU. El sufijo del modelo indica sus parámetros activos.}
+\label{tab:rotacion}\centering\small\input{data/table}\end{table*}
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{figures/rotacion.pdf}
+\caption{Error de prueba en el disco por semilla y orientación. El segmento negro representa la mediana y la línea punteada el mínimo poblacional aditivo a $45^\circ$.}
+\label{fig:rotacion}\end{figure}
+
+La Tabla~\ref{tab:rotacion} muestra una inversión del orden entre KAN-20 y MLP-21 con L-BFGS. A $0^\circ$, la KAN obtiene 0,0010 frente a 0,0081 del MLP. A $45^\circ$, los valores son 0,2098 y 0,0056. El primer valor se sitúa cerca del límite de \eqref{eq:cota}. La KAN-60 reduce el error rotado a 0,0187. La Fig.~\ref{fig:rotacion} muestra asimismo por qué sería arriesgado diagnosticar una limitación de representación basándose solo en Adam: a $45^\circ$ el MLP-21 llega a 0,2196 con Adam, aunque la misma arquitectura alcanza 0,0056 con L-BFGS.
+
+Un mejor ajuste interior tampoco implica mejor extrapolación. Para KAN-20 a $45^\circ$, L-BFGS da un RMSE interior de 0,2098 frente a 0,2129 con Adam, pero en el anillo los errores son 0,8200 y 0,6230. Parte del anillo se extiende incluso fuera del intervalo nominal de la malla en al menos una coordenada. El resultado exterior depende, por tanto, tanto de la geometría aprendida como de la continuación de cada función de arista. Separar un anillo exterior de una muestra interior es indispensable para detectar esta inversión.
+
+\subsection{Costo de obtener una predicción}
+A $45^\circ$, las medianas de evaluaciones de gradiente para L-BFGS están entre 167 y 172 frente a 80 de Adam. Para comparar a trabajo más próximo, retenemos el último estado aceptado sin exceder 80 llamadas a la función que calcula el gradiente. Ninguna evaluación de prueba determina el estado que se conserva. Los RMSE interiores medianos de L-BFGS a $45^\circ$ son 0,210 para KAN-20, 0,0248 para MLP-21, 0,0452 para KAN-60 y 0,0157 para MLP-61. En el problema alineado, KAN-20 consigue 0,0042 y MLP-21, 0,0279. Así, la inversión del par pequeño se mantiene al aplicar este segundo presupuesto.
+
+El conteo de gradientes equipara recorridos sobre los mismos ejemplos, pero las bases spline y las proyecciones densas tienen costos distintos. Por ejemplo, con L-BFGS rotado, KAN-60 y MLP-61 requieren unas 170 evaluaciones y medianas de 0,412 y 0,107 segundos, respectivamente. Medimos en un Intel Core Ultra 7 255U con un hilo de PyTorch 2.9.1 en CPU. Las cifras excluyen construcción del modelo y evaluación final; describen este equipo y estos tamaños de lote.
