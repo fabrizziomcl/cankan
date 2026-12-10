@@ -32,7 +32,7 @@ class SimpleMLP(nn.Module):
         elif opt == "SGD":
             optimizer = optim.SGD(self.parameters(), lr=lr, momentum=0.9)
         elif opt == "LBFGS":
-            optimizer = optim.LBFGS(self.parameters(), lr=1.0, history_size=10, line_search_fn="strong_wolfe")
+            optimizer = optim.LBFGS(self.parameters(), lr=lr, history_size=10, line_search_fn="strong_wolfe")
         
         criterion = nn.MSELoss()
         results = {'train_loss': [], 'test_loss': []}
@@ -48,14 +48,13 @@ class SimpleMLP(nn.Module):
 
             if opt == "LBFGS":
                 optimizer.step(closure)
-                with torch.no_grad():
-                    train_loss = criterion(self(dataset['train_input']), dataset['train_label'])
             else:
-                train_loss = closure()
+                closure()
                 optimizer.step()
 
-            # Evaluar Test
+            # Measure both losses at the same parameter state.
             with torch.no_grad():
+                train_loss = criterion(self(dataset['train_input']), dataset['train_label'])
                 test_loss = criterion(self(dataset['test_input']), dataset['test_label'])
 
             results['train_loss'].append(train_loss.item())

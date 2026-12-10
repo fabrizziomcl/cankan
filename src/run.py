@@ -1,9 +1,15 @@
+if __package__ in (None, ""):
+    # Keep the documented script invocation bound to this checkout.
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import torch
 import numpy as np
 import matplotlib.pyplot as plt
 from kan import KAN, create_dataset
-from mlp import SimpleMLP
-from utils import create_experiment_folder, plot_loss_evolution, plot_function_fit, plot_3d_surface_comparison, count_params
+from src.mlp import SimpleMLP
+from src.utils import create_experiment_folder, plot_loss_evolution, plot_function_fit, plot_3d_surface_comparison, count_params
 
 # Configuración Global
 torch.set_default_dtype(torch.float64)
@@ -80,20 +86,24 @@ def run_benchmark():
         # ==========================================
         # 1. KAN
         # ==========================================
-        ref_kan = KAN(width=k_width, grid=k_grid, k=k_k, seed=42)
-        kan_params = count_params(ref_kan)
+        ref_kan = KAN(width=k_width, grid=k_grid, k=k_k, seed=42, auto_save=False)
+        # All symbolic edges are masked during numerical training.
+        kan_params = count_params(ref_kan) - count_params(ref_kan.symbolic_fun)
         print(f"  [KAN Info] Params: {kan_params} | Grid: {k_grid}")
 
         for opt in kan_opts:
             print(f"  -> Entrenando KAN ({opt})...")
             
-            kan_model = KAN(width=k_width, grid=k_grid, k=k_k, seed=42)
+            kan_model = KAN(width=k_width, grid=k_grid, k=k_k, seed=42, auto_save=False)
             kan_model(dataset['train_input']) 
             
             # Ajuste de LR para Adam en KAN
             lr = 0.01 if opt == "Adam" else 1.0
             res = kan_model.fit(dataset, opt=opt, steps=steps, lamb=0.001, lr=lr)
-            all_results[f"KAN_{opt}"] = res
+            # pykan exposes RMSE while the legacy comparison plots MSE.
+            all_results[f"KAN_{opt}"] = {
+                key: np.square(res[key]) for key in ("train_loss", "test_loss")
+            }
             
             # Plots
             plot_function_fit(kan_model, dataset, f"KAN_{opt}", path)
@@ -101,8 +111,8 @@ def run_benchmark():
                 plot_3d_surface_comparison(kan_model, func, r_range, f"KAN_{opt}", path)
             
             if opt == "LBFGS":
-                plt.figure(figsize=(10, 8))
-                kan_model.plot(beta=10, scale=1.0)
+                kan_model(dataset["train_input"])
+                kan_model.plot(folder=f"{path}/plots/edges", beta=10, scale=1.0)
                 plt.title(f"KAN Structure: {name}")
                 plt.savefig(f"{path}/plots/kan_structure.png", dpi=150)
                 plt.close()
@@ -122,12 +132,13 @@ def run_benchmark():
         
         for m_type, h_dim in mlp_configs:
             for opt in mlp_opts:
+                torch.manual_seed(42)
                 mlp = SimpleMLP(n_var, h_dim, 1, depth=mlp_depth)
                 p_count = count_params(mlp)
                 
                 print(f"  -> Entrenando {m_type} ({opt})...")
                 
-                lr = 0.1 if opt == "SGD" else 0.01
+                lr = {"SGD": 0.1, "Adam": 0.01, "LBFGS": 1.0}[opt]
                 res = mlp.fit(dataset, opt=opt, steps=steps, lr=lr)
                 all_results[f"{m_type}_{opt}"] = res
                 
@@ -145,6 +156,7 @@ def run_benchmark():
             try:
                 print("  [Symbolic] KAN LBFGS...")
                 lib = ['x', 'x^2', 'sin', 'cos', 'exp', 'log']
+                kan_model(dataset["train_input"])  # Fit edge functions only on training inputs.
                 kan_model.auto_symbolic(lib=lib)
                 formula = kan_model.symbolic_formula()[0][0]
                 print(f"  >>> Fórmula: {formula}")

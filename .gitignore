@@ -94,3 +94,11 @@ src/figures/
 *.db
 
 # Keep project config files (yaml, small configs) tracked unless you want them ignored explicitly.
+
+# Preprint build products
+/tex/*.aux
+/tex/*.bbl
+/tex/*.blg
+/tex/*.out
+/experiments/
+/data/

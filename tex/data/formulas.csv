@@ -1,0 +1,6 @@
+task,status,n,rmse,relative_rmse
+1_Additive_Simple_2D,missing,0,,
+2_Paper_Compositional,finite,8192,0.002552082589781999,0.001818750306820556
+3_Multiplication_Structural,finite,8192,1.342033517428314,1.0040138574797075
+4_Additive_4D_Interpretable,finite,8192,0.0010174867588271,0.0005318274751510623
+5_Rosenbrock_Valley,finite,8192,92.27688821311952,0.15216046574150083

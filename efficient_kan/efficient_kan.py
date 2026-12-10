@@ -129,7 +129,7 @@ class KANLinear(torch.nn.Module):
         )  # (in_features, batch_size, grid_size + spline_order)
         B = y.transpose(0, 1)  # (in_features, batch_size, out_features)
         solution = torch.linalg.lstsq(
-            A, B
+            A, B, driver="gelsd" if A.device.type == "cpu" else "gels"
         ).solution  # (in_features, grid_size + spline_order, out_features)
         result = solution.permute(
             2, 0, 1
@@ -172,7 +172,7 @@ class KANLinear(torch.nn.Module):
 
         splines = self.b_splines(x)  # (batch, in, coeff)
         splines = splines.permute(1, 0, 2)  # (in, batch, coeff)
-        orig_coeff = self.scaled_spline_weight  # (out, in, coeff)
+        orig_coeff = self.spline_weight  # Refit before applying the separate edge scale.  # (out, in, coeff)
         orig_coeff = orig_coeff.permute(1, 2, 0)  # (in, coeff, out)
         unreduced_spline_output = torch.bmm(splines, orig_coeff)  # (in, batch, out)
         unreduced_spline_output = unreduced_spline_output.permute(
@@ -190,7 +190,7 @@ class KANLinear(torch.nn.Module):
         uniform_step = (x_sorted[-1] - x_sorted[0] + 2 * margin) / self.grid_size
         grid_uniform = (
             torch.arange(
-                self.grid_size + 1, dtype=torch.float32, device=x.device
+                self.grid_size + 1, dtype=x.dtype, device=x.device
             ).unsqueeze(1)
             * uniform_step
             + x_sorted[0]
@@ -229,8 +229,10 @@ class KANLinear(torch.nn.Module):
         """
         l1_fake = self.spline_weight.abs().mean(-1)
         regularization_loss_activation = l1_fake.sum()
-        p = l1_fake / regularization_loss_activation
-        regularization_loss_entropy = -torch.sum(p * p.log())
+        tiny = torch.finfo(l1_fake.dtype).tiny
+        total = regularization_loss_activation
+        p = l1_fake / torch.where(total > 0, total, torch.ones_like(total))
+        regularization_loss_entropy = -torch.sum(p * p.clamp_min(tiny).log())
         return (
             regularize_activation * regularization_loss_activation
             + regularize_entropy * regularization_loss_entropy

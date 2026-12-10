@@ -162,6 +162,7 @@ class MultKAN(nn.Module):
         ### initializeing the numerical front ###
 
         self.act_fun = []
+        width = copy.deepcopy(width)
         self.depth = len(width) - 1
         
         #print('haha1', width)
@@ -850,7 +851,7 @@ class MultKAN(nn.Module):
                         
             else:
                 for j in range(dim_mult):
-                    acml_id = dim_sum + np.sum(self.mult_arity[l+1][:j])
+                    acml_id = dim_sum + sum(self.mult_arity[l+1][:j])
                     for i in range(self.mult_arity[l+1][j]-1):
                         if i == 0:
                             x_mult_j = x[:,[acml_id]] * x[:,[acml_id+1]]
@@ -1486,12 +1487,15 @@ class MultKAN(nn.Module):
 
         pbar = tqdm(range(steps), desc='description', ncols=100)
 
-        if loss_fn == None:
+        custom_loss = loss_fn is not None
+        if not custom_loss:
             loss_fn = loss_fn_eval = lambda x, y: torch.mean((x - y) ** 2)
         else:
             loss_fn = loss_fn_eval = loss_fn
 
-        grid_update_freq = int(stop_grid_update_step / grid_update_num)
+        if update_grid and grid_update_num < 1:
+            raise ValueError("grid_update_num must be positive when updating the grid")
+        grid_update_freq = max(1, stop_grid_update_step // max(1, grid_update_num))
 
         if opt == "Adam":
             optimizer = torch.optim.Adam(self.get_params(), lr=lr)
@@ -1511,12 +1515,12 @@ class MultKAN(nn.Module):
             batch_size_test = dataset['test_input'].shape[0]
         else:
             batch_size = batch
-            batch_size_test = batch
+            batch_size_test = min(batch, len(dataset["test_input"]))
 
-        global train_loss, reg_
+        train_loss = reg_ = None
 
         def closure():
-            global train_loss, reg_
+            nonlocal train_loss, reg_
             optimizer.zero_grad()
             pred = self.forward(dataset['train_input'][train_id], singularity_avoiding=singularity_avoiding, y_th=y_th)
             train_loss = loss_fn(pred, dataset['train_label'][train_id])
@@ -1570,7 +1574,11 @@ class MultKAN(nn.Module):
                 loss.backward()
                 optimizer.step()
 
-            test_loss = loss_fn_eval(self.forward(dataset['test_input'][test_id]), dataset['test_label'][test_id])
+            with torch.set_grad_enabled(custom_loss):
+                train_pred = self.forward(dataset['train_input'][train_id], singularity_avoiding=singularity_avoiding, y_th=y_th)
+                train_loss = loss_fn_eval(train_pred, dataset['train_label'][train_id])
+            test_pred = self.forward(dataset['test_input'][test_id], singularity_avoiding=singularity_avoiding, y_th=y_th)
+            test_loss = loss_fn_eval(test_pred, dataset['test_label'][test_id])
             
             
             if metrics != None:
@@ -2233,7 +2241,7 @@ class MultKAN(nn.Module):
                             
         self.log_history('auto_symbolic')
 
-    def symbolic_formula(self, var=None, normalizer=None, output_normalizer = None):
+    def symbolic_formula(self, var=None, normalizer=None, output_normalizer=None, simplify=False):
         '''
         get symbolic formula
 
@@ -2272,9 +2280,7 @@ class MultKAN(nn.Module):
 
         # define variables
         if var == None:
-            for ii in range(1, self.width[0][0] + 1):
-                exec(f"x{ii} = sympy.Symbol('x_{ii}')")
-                exec(f"x.append(x{ii})")
+            x = [sympy.Symbol(f"x_{i + 1}") for i in range(self.width[0][0])]
         elif isinstance(var[0], sympy.Expr):
             x = var
         else:
@@ -2296,14 +2302,14 @@ class MultKAN(nn.Module):
             for j in range(self.width_out[l + 1]):
                 yj = 0.
                 for i in range(self.width_in[l]):
-                    a, b, c, d = self.symbolic_fun[l].affine[j, i]
+                    a, b, c, d = self.symbolic_fun[l].affine[j, i].detach().tolist()
                     sympy_fun = self.symbolic_fun[l].funs_sympy[j][i]
                     try:
                         yj += c * sympy_fun(a * x[i] + b) + d
                     except:
                         print('make sure all activations need to be converted to symbolic formulas first!')
                         return
-                yj = self.subnode_scale[l][j] * yj + self.subnode_bias[l][j]
+                yj = self.subnode_scale[l][j].item() * yj + self.subnode_bias[l][j].item()
                 if simplify == True:
                     y.append(sympy.simplify(yj))
                 else:
@@ -2312,22 +2318,16 @@ class MultKAN(nn.Module):
             symbolic_acts_premult.append(y)
                   
             mult = []
+            offset = num_sum
             for k in range(num_mult):
-                if isinstance(self.mult_arity, int):
-                    mult_arity = self.mult_arity
-                else:
-                    mult_arity = self.mult_arity[l+1][k]
-                for i in range(mult_arity-1):
-                    if i == 0:
-                        mult_k = y[num_sum+2*k] * y[num_sum+2*k+1]
-                    else:
-                        mult_k = mult_k * y[num_sum+2*k+i+1]
-                mult.append(mult_k)
-                
+                arity = self.mult_arity if isinstance(self.mult_arity, int) else self.mult_arity[l+1][k]
+                mult.append(sympy.prod(y[offset:offset + arity]))
+                offset += arity
+
             y = y[:num_sum] + mult
             
             for j in range(self.width_in[l+1]):
-                y[j] = self.node_scale[l][j] * y[j] + self.node_bias[l][j]
+                y[j] = self.node_scale[l][j].item() * y[j] + self.node_bias[l][j].item()
             
             x = y
             symbolic_acts.append(x)
@@ -2347,13 +2347,7 @@ class MultKAN(nn.Module):
         self.symbolic_acts = [[symbolic_acts[l][i] for i in range(len(symbolic_acts[l]))] for l in range(len(symbolic_acts))]
         self.symbolic_acts_premult = [[symbolic_acts_premult[l][i] for i in range(len(symbolic_acts_premult[l]))] for l in range(len(symbolic_acts_premult))]
 
-        out_dim = len(symbolic_acts[-1])
-        #return [symbolic_acts[-1][i] for i in range(len(symbolic_acts[-1]))], x0
-        
-        if simplify:
-            return [symbolic_acts[-1][i] for i in range(len(symbolic_acts[-1]))], x0
-        else:
-            return [symbolic_acts[-1][i] for i in range(len(symbolic_acts[-1]))], x0
+        return symbolic_acts[-1], x0
         
         
     def expand_depth(self):
